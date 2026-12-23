@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reaction-diffusion modes</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #16151a; color: #e9e6ee;
+         font: 15px/1.4 system-ui, sans-serif; }
+  main { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; }
+  .view { flex: 1 1 320px; max-width: min(720px, calc(100vh - 150px)); min-width: 280px; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: #000; }
+  #legend { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 10px;
+            font-variant-numeric: tabular-nums; }
+  #bar { flex: 1; height: 10px; min-width: 80px; }
+  .key::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 6px;
+                 background: var(--c); vertical-align: -1px; }
+  #status { margin-top: 6px; color: #b3adbd; font-variant-numeric: tabular-nums; }
+  form { flex: 0 1 340px; min-width: 0; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  h2 { font-size: 15px; margin: 20px 0 10px; }
+  #about { margin: 0 0 8px; color: #cfc9d8; }
+  pre { margin: 0 0 16px; font: 12.5px/1.6 ui-monospace, Consolas, monospace; color: #feca8d; overflow-x: auto; }
+  .row { display: grid; grid-template-columns: 1fr 88px; gap: 2px 10px; margin-bottom: 12px; align-items: center; }
+  .row label { grid-column: 1 / -1; }
+  input[type=range] { width: 100%; margin: 0; accent-color: #f1605d; }
+  input[type=number], select, button { font: inherit; color: inherit; background: #26242d;
+         border: 1px solid #4a4654; border-radius: 4px; padding: 4px 6px; }
+  input[type=number] { width: 100%; }
+  .line { display: block; margin-bottom: 12px; }
+  .line select { width: 100%; margin-top: 2px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  button { padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #35323f; }
+  :focus-visible { outline: 2px solid #feca8d; outline-offset: 2px; }
+  @media (min-width: 760px) { .view { position: sticky; top: 24px; align-self: flex-start; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="view">
+    <canvas id="canvas" role="img" aria-label="Simulated pattern"></canvas>
+    <div id="legend"></div>
+    <div id="status"></div>
+  </div>
+  <form id="form" onsubmit="return false">
+    <h1>Reaction-diffusion modes</h1>
+    <label class="line">Mode <select id="mode"></select></label>
+    <p id="about"></p>
+    <pre id="equations"></pre>
+    <label class="line">Starting pattern <select id="preset"></select></label>
+    <label class="line">Show <select id="show"></select></label>
+    <div class="buttons">
+      <button type="button" id="pause">Pause</button>
+      <button type="button" id="restart">Restart</button>
+      <button type="button" id="defaults">Reset sliders</button>
+    </div>
+    <label class="line"><input type="checkbox" id="autoRestart" checked> Restart when a model slider moves</label>
+    <h2>Model</h2>
+    <div id="modelControls"></div>
+    <h2>Run</h2>
+    <label class="line"><input type="checkbox" id="endless"> Keep running past the step limit</label>
+    <div id="runControls"></div>
+  </form>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// ---- Shared maths ----------------------------------------------------------
+// Cell (row i, column j) is stored at i + n*j, like an R matrix. Edges wrap.
+let n, fields, next, laps, step, time, lastStep, paused = false;
+
+function random(seed) {            // mulberry32: small repeatable generator
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// The 9-point Laplacian from the R script
+function laplacian(M, out) {
+  for (let j = 0; j < n; j++) {
+    const c = n * j, l = n * (j === 0 ? n - 1 : j - 1), r = n * (j === n - 1 ? 0 : j + 1);
+    for (let i = 0; i < n; i++) {
+      const a = i === 0 ? n - 1 : i - 1, b = i === n - 1 ? 0 : i + 1;
+      out[c + i] = 0.2 * (M[c + a] + M[c + b] + M[l + i] + M[r + i])
+                 + 0.05 * (M[l + a] + M[r + a] + M[l + b] + M[r + b]) - M[c + i];
+    }
+  }
+}
+
+// div(D grad M): used when diffusion D differs from cell to cell.
+// 0.3 gives the same spreading speed as the 9-point version when D is uniform.
+function variableLaplacian(M, D, out) {
+  for (let j = 0; j < n; j++) {
+    const c = n * j, l = n * (j === 0 ? n - 1 : j - 1), r = n * (j === n - 1 ? 0 : j + 1);
+    for (let i = 0; i < n; i++) {
+      const a = i === 0 ? n - 1 : i - 1, b = i === n - 1 ? 0 : i + 1;
+      const m = M[c + i], d = D[c + i];
+      out[c + i] = 0.15 * ((d + D[c + a]) * (M[c + a] - m) + (d + D[c + b]) * (M[c + b] - m)
+                         + (d + D[l + i]) * (M[l + i] - m) + (d + D[r + i]) * (M[r + i] - m));
+    }
+  }
+}
+
+// Fill each field with random blocks, so waves have broken ends to curl from
+function blocks(rand, size, values) {
+  const m = Math.ceil(n / size), pick = Array.from({ length: m * m }, () => Math.floor(rand() * values.length));
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = values[pick[Math.floor(i / size) + m * Math.floor(j / size)]];
+    fields.forEach((f, q) => f[i + n * j] = v[q]);
+  }
+}
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+function gmReact(p, dt, La, Lh) {
+  const [a, h] = fields, [a2, h2] = next;
+  for (let c = 0; c < a.length; c++) {
+    const aa = a[c] * a[c];
+    a2[c] = a[c] + dt * (p.Da * La[c] + aa / (h[c] * (1 + p.sat * aa)) - p.mu * a[c] + p.src);
+    h2[c] = h[c] + dt * (p.Dh * Lh[c] + aa - p.nu * h[c]);
+  }
+}
+function gmInit(p, rand) {
+  const [a, h] = fields, a0 = p.nu / p.mu;
+  for (let c = 0; c < a.length; c++) {
+    a[c] = a0 * (0.9 + 0.2 * rand());
+    h[c] = a0 * a0 / p.nu;
+  }
+}
+const GM_PARAMS = [
+  ["Da",  "Activator diffusion (Da)",           0.05, 1,    0.01,  0.3],
+  ["Dh",  "Suppressor diffusion (Dh)",          0.5,  20,   0.1,   7],
+  ["mu",  "Activator decay (μ)",                0.02, 0.3,  0.005, 0.1],
+  ["nu",  "Suppressor decay (ν)",               0.02, 0.4,  0.005, 0.14],
+  ["sat", "Activator saturation (κ)",           0,    1,    0.01,  0],
+  ["src", "Background activator supply (ρ)",    0,    0.05, 0.001, 0.002],
+];
+
+// ---- Modes -----------------------------------------------------------------
+// params: [id, label, min, max, step, default]. Add a mode by adding an entry.
+// dt(p) is the time step; advance(p, dt) fills `next` from `fields`.
+const MODES = {
+  gs: {
+    name: "Gray-Scott (food and activator)",
+    about: "Your original model. V feeds on U to copy itself, and is limited by running out of food.",
+    equations: "dU/dt = Du ∇²U − UV² + F(1 − U)\ndV/dt = Dv ∇²V + UV² − (F + k)V",
+    fields: ["Food (U)", "Activator (V)"], show: 1, n: 150, steps: 10000, speed: 50,
+    params: [
+      ["F",  "Feed rate (F)",            0,    0.1,  0.0005, 0.0305],
+      ["k",  "Kill rate (k)",            0.03, 0.08, 0.0005, 0.063],
+      ["Du", "Diffusion of U (Du)",      0,    1,    0.01,   0.8],
+      ["Dv", "Diffusion of V (Dv)",      0,    1,    0.01,   0.2],
+      ["seeds", "Number of seed patches", 1,   40,   1,      15],
+    ],
+    presets: { "Spots": {}, "Labyrinth": { F: 0.04, k: 0.06 }, "Holes": { F: 0.04, k: 0.055 } },
+    dt: () => 1,
+    init(p, rand) {
+      fields[0].fill(1);
+      for (let s = 0; s < p.seeds; s++) {
+        const ci = 5 + Math.floor(rand() * (n - 10)), cj = 5 + Math.floor(rand() * (n - 10));
+        for (let j = cj - 5; j <= cj + 5; j++) for (let i = ci - 5; i <= ci + 5; i++) {
+          fields[0][i + n * j] = 0.5; fields[1][i + n * j] = 0.25;
+        }
+      }
+    },
+    advance(p, dt) {
+      const [U, V] = fields, [U2, V2] = next, [Lu, Lv] = laps;
+      laplacian(U, Lu); laplacian(V, Lv);
+      for (let c = 0; c < U.length; c++) {
+        const u = U[c], v = V[c], uvv = u * v * v;
+        U2[c] = u + dt * (p.Du * Lu[c] - uvv + p.F * (1 - u));
+        V2[c] = v + dt * (p.Dv * Lv[c] + uvv - (p.F + p.k) * v);
+      }
+    },
+  },
+
+  gm: {
+    name: "Gierer-Meinhardt (activator and suppressor)",
+    about: "The activator boosts itself and makes a suppressor that spreads faster. Patterns need Dh to be much larger than Da.",
+    equations: "da/dt = Da ∇²a + a²/(h(1 + κa²)) − μa + ρ\ndh/dt = Dh ∇²h + a² − νh",
+    fields: ["Activator (a)", "Suppressor (h)"], show: 0, n: 150, steps: 10000, speed: 50,
+    params: GM_PARAMS,
+    presets: { "Spots": {}, "Stripes": { sat: 0.08 }, "Holes": { sat: 0.12 } },
+    dt: p => Math.min(0.5, 0.9 / Math.max(p.Da, p.Dh)),
+    init: gmInit,
+    advance(p, dt) {
+      laplacian(fields[0], laps[0]); laplacian(fields[1], laps[1]);
+      gmReact(p, dt, laps[0], laps[1]);
+    },
+  },
+
+  gmd: {
+    name: "Activator, suppressor and diffusion (3 variables)",
+    about: "Gierer-Meinhardt with diffusion as a third variable, D. It varies across the grid, and the activator can raise or lower it locally.",
+    equations: "da/dt = Da ∇·(D∇a) + a²/(h(1 + κa²)) − μa + ρ\ndh/dt = Dh ∇·(D∇h) + a² − νh\ndD/dt = r (map·(1 + g(a/a₀ − 1)) − D)",
+    fields: ["Activator (a)", "Suppressor (h)", "Diffusion (D)"], show: 0, n: 200, steps: 10000, speed: 50,
+    params: [
+      ["contrast", "Diffusion contrast across the grid", 1, 4,    0.1,   2.5],
+      ["g",        "Activator effect on diffusion (g)", -0.5, 0.5, 0.01, 0],
+      ["r",        "How fast diffusion responds (r)",    0,   0.2, 0.005, 0.02],
+      ...GM_PARAMS,
+    ],
+    choices: [["map", "Diffusion map", { across: "Low to high, left to right", centre: "High in the centre", patches: "Random patches", even: "Even" }]],
+    presets: {
+      "Spots that change size": {},
+      "Stripes that change width": { sat: 0.08 },
+      "Random patches": { map: "patches", contrast: 3 },
+      "Activator slows diffusion": { map: "even", g: -0.4 },
+    },
+    dt: p => Math.min(0.5, 0.7 / (Math.max(p.Da, p.Dh) * p.contrast * (1 + 2 * Math.abs(p.g)))),
+    init(p, rand) {
+      gmInit(p, rand);
+      // Smooth map from -1 (least diffusion) to +1 (most)
+      const waves = Array.from({ length: 8 }, () => [Math.floor(rand() * 7) - 3, Math.floor(rand() * 7) - 3, rand() * 2 * Math.PI]);
+      this.target = new Float64Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        let s = 0;
+        const x = i / n, y = j / n;
+        if (p.map === "across") s = 2 * x - 1;
+        if (p.map === "centre") s = 1 - 2 * Math.min(1, 2 * Math.hypot(x - 0.5, y - 0.5));
+        if (p.map === "patches") {
+          for (const [kx, ky, ph] of waves) s += Math.cos(2 * Math.PI * (kx * x + ky * y) + ph);
+          s = clamp(s / 3, -1, 1);
+        }
+        this.target[i + n * j] = fields[2][i + n * j] = Math.pow(p.contrast, s);
+      }
+    },
+    advance(p, dt) {
+      const [a, h, D] = fields, D2 = next[2], a0 = p.nu / p.mu;
+      variableLaplacian(a, D, laps[0]); variableLaplacian(h, D, laps[1]);
+      gmReact(p, dt, laps[0], laps[1]);
+      for (let c = 0; c < D.length; c++) {
+        const effect = clamp(1 + p.g * (a[c] / a0 - 1), 0.1, 1 + 2 * Math.abs(p.g));
+        D2[c] = D[c] + dt * p.r * (this.target[c] * effect - D[c]);
+      }
+    },
+  },
+
+  fhn: {
+    name: "FitzHugh-Nagumo (still patterns or waves)",
+    about: "An activator and a suppressor again. A fast-spreading suppressor freezes into patterns; a slow, barely spreading one gives travelling waves.",
+    equations: "du/dt = Du ∇²u + u − u³ − v\ndv/dt = Dv ∇²v + ε(u − αv − β)",
+    fields: ["Activator (u)", "Suppressor (v)"], show: 0, n: 200, steps: 10000, speed: 40,
+    params: [
+      ["Du",  "Activator diffusion (Du)",    0.1,  5,   0.1,   2],
+      ["Dv",  "Suppressor diffusion (Dv)",   0,    30,  0.1,   16],
+      ["eps", "Suppressor speed (ε)",        0.01, 3,   0.01,  2],
+      ["al",  "Suppressor self-limit (α)",   0,    1,   0.01,  0.8],
+      ["be",  "Offset (β)",                 -0.7,  0.7, 0.01,  0],
+    ],
+    choices: [["start", "Starting state", { noise: "Faint noise", blocks: "Random blocks (for waves)" }]],
+    presets: {
+      "Labyrinth": {},
+      "Spots": { be: -0.06 },
+      "Spiral waves": { Du: 1, Dv: 0, eps: 0.05, al: 0.5, be: -0.3, start: "blocks", endless: true },
+    },
+    dt: p => Math.min(0.2, 0.9 / Math.max(p.Du, p.Dv)),
+    init(p, rand) {
+      if (p.start === "blocks") blocks(rand, 25, [[1, -0.4], [1, 0.4], [-1, 0.4], [-1, -0.4]]);
+      else for (let c = 0; c < n * n; c++) fields[0][c] = 0.1 * (rand() - 0.5);
+    },
+    advance(p, dt) {
+      const [U, V] = fields, [U2, V2] = next, [Lu, Lv] = laps;
+      laplacian(U, Lu); laplacian(V, Lv);
+      for (let c = 0; c < U.length; c++) {
+        const u = U[c], v = V[c];
+        U2[c] = u + dt * (p.Du * Lu[c] + u - u * u * u - v);
+        V2[c] = v + dt * (p.Dv * Lv[c] + p.eps * (u - p.al * v - p.be));
+      }
+    },
+  },
+
+  rps: {
+    name: "Cyclic competition (3 species)",
+    about: "Rock-paper-scissors: A beats B, B beats C, C beats A. Nobody wins for good, so the species chase each other.",
+    equations: "dA/dt = D ∇²A + A(1 − A − weak·B − strong·C)\ndB/dt = D ∇²B + B(1 − B − weak·C − strong·A)\ndC/dt = D ∇²C + C(1 − C − weak·A − strong·B)",
+    fields: ["Species A", "Species B", "Species C"], show: "all", n: 200, steps: 10000, speed: 15, endless: true,
+    params: [
+      ["D",      "Diffusion (D)",                     0.05, 3, 0.05, 0.5],
+      ["weak",   "Harm from the species you beat",    0,    1, 0.01, 0.5],
+      ["strong", "Harm from the species that beats you", 1, 4, 0.05, 2],
+      ["block",  "Starting block size",               4,   50, 1,    20],
+    ],
+    presets: { "Spirals": {}, "Fine spirals": { D: 0.15, block: 8 }, "Broad waves": { D: 2, block: 40 } },
+    dt: p => Math.min(0.2, 0.9 / p.D),
+    init(p, rand) { blocks(rand, p.block, [[0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]]); },
+    advance(p, dt) {
+      for (let q = 0; q < 3; q++) laplacian(fields[q], laps[q]);
+      for (let q = 0; q < 3; q++) {
+        const x = fields[q], prey = fields[(q + 1) % 3], enemy = fields[(q + 2) % 3], out = next[q], L = laps[q];
+        for (let c = 0; c < x.length; c++)
+          out[c] = x[c] + dt * (p.D * L[c] + x[c] * (1 - x[c] - p.weak * prey[c] - p.strong * enemy[c]));
+      }
+    },
+  },
+};
+
+const RUN_PARAMS = [
+  ["steps", "Step limit",      500, 50000, 500, 10000],
+  ["speed", "Steps per frame", 1,   200,   1,   50],
+  ["n",     "Grid size (n)",   50,  300,   10,  150],
+  ["rng",   "Random seed",     1,   1000,  1,   243],
+];
+
+// Each mode remembers its own settings
+function defaultsFor(mode, presetName) {
+  const p = { rng: 243, n: mode.n, steps: mode.steps, speed: mode.speed, endless: !!mode.endless };
+  for (const [id, , , , , value] of mode.params) p[id] = value;
+  for (const [id, , options] of mode.choices || []) p[id] = Object.keys(options)[0];
+  return Object.assign(p, mode.presets[presetName]);
+}
+for (const mode of Object.values(MODES)) {
+  mode.preset = Object.keys(mode.presets)[0];
+  mode.p = defaultsFor(mode, mode.preset);
+}
+let mode, p;
+
+// ---- Running ---------------------------------------------------------------
+function init() {
+  n = p.n;
+  const make = () => mode.fields.map(() => new Float64Array(n * n));
+  fields = make(); next = make(); laps = make();
+  step = 0; time = 0; lastStep = p.steps;
+  mode.init(p, random(p.rng));
+  canvas.width = canvas.height = n;
+  image = ctx.createImageData(n, n);
+}
+
+function advance() {
+  const dt = mode.dt(p);
+  mode.advance(p, dt);
+  [fields, next] = [next, fields];
+  step++; time += dt;
+}
+
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let image;
+const MAGMA = [[0,0,4],[20,14,54],[59,15,112],[100,26,128],[140,41,129],[183,55,121],
+               [222,73,104],[247,112,92],[254,159,109],[254,207,146],[252,253,191]];
+const LUT = Array.from({ length: 256 }, (_, q) => {
+  const t = q / 255 * (MAGMA.length - 1), i = Math.min(Math.floor(t), MAGMA.length - 2);
+  return MAGMA[i].map((c, ch) => Math.round(c + (MAGMA[i + 1][ch] - c) * (t - i)));
+});
+const SPECIES = [[230,159,0], [60,130,200], [235,225,215]];
+const finished = () => !p.endless && step >= lastStep;
+
+function draw() {
+  if (!fields.every(f => f.every(Number.isFinite))) {
+    paused || setPaused(true);
+    $("status").textContent = "Numerically unstable at these settings. Move a slider back, or reset the sliders.";
+    return;
+  }
+  const px = image.data, all = mode.show === "all";
+  const M = all ? null : fields[mode.show];
+  let lo = Infinity, hi = -Infinity;
+  if (!all) for (const v of M) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  const range = Math.max(hi - lo, 0.01);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const c = i + n * j, o = 4 * (i + n * (n - 1 - j));   // y axis points up, as in ggplot
+    if (all) {
+      const [a, b, d] = fields, sum = a[c] + b[c] + d[c] + 1e-9;
+      for (let ch = 0; ch < 3; ch++)
+        px[o + ch] = (a[c] * SPECIES[0][ch] + b[c] * SPECIES[1][ch] + d[c] * SPECIES[2][ch]) / sum;
+    } else {
+      const rgb = LUT[Math.floor((M[c] - lo) / range * 255)];
+      px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2];
+    }
+    px[o + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  if (!all) { $("lo").textContent = lo.toFixed(2); $("hi").textContent = (lo + range).toFixed(2); }
+
+  const flat = !all && hi - lo < 0.01 && step > 500;
+  $("status").textContent = `Step ${step.toLocaleString()}` + (p.endless ? "" : ` of ${lastStep.toLocaleString()}`)
+    + ` · time ${Math.round(time).toLocaleString()} · ` + (finished() ? "finished" : paused ? "paused" : "running")
+    + (flat ? " · no pattern at these settings" : "");
+}
+
+function frame() {
+  if (!paused && !finished()) {
+    const stopAt = performance.now() + 40;   // stay responsive on slow machines
+    for (let s = 0; s < p.speed && !finished() && performance.now() < stopAt; s++) advance();
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---- Controls --------------------------------------------------------------
+function modelChanged() {
+  if ($("autoRestart").checked || !fields.every(f => f.every(Number.isFinite))) { init(); setPaused(false); }
+  else lastStep = step + p.steps;            // carry on from the current pattern
+}
+
+function slider([id, label, min, max, inc, fallback], onChange) {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.innerHTML = `<label for="${id}">${label}</label>
+    <input type="range" id="${id}" min="${min}" max="${max}" step="${inc}" value="${p[id]}">
+    <input type="number" id="${id}-num" aria-label="${label}, exact value" min="${min}" max="${max}" step="${inc < 1 ? "any" : inc}" value="${p[id]}">`;
+  const [, range, number] = row.children;
+  const set = raw => {
+    let v = clamp(Number(raw), min, max);
+    if (inc >= 1) v = Math.round(v);
+    p[id] = range.value = number.value = v;
+    p[id] = v;
+    onChange(id);
+  };
+  range.addEventListener("input", () => set(range.value));
+  number.addEventListener("change", () => set(number.value === "" ? fallback : number.value));
+  return row;
+}
+
+function fillSelect(select, entries, value) {
+  select.replaceChildren(...entries.map(([v, text]) => new Option(text, v)));
+  select.value = value;
+}
+
+function buildControls() {
+  const model = $("modelControls");
+  model.replaceChildren();
+  for (const [id, label, options] of mode.choices || []) {
+    const line = document.createElement("label"), select = document.createElement("select");
+    line.className = "line"; line.append(label + " ", select);
+    select.id = id;
+    fillSelect(select, Object.entries(options), p[id]);
+    select.addEventListener("change", () => { p[id] = select.value; init(); setPaused(false); });
+    model.append(line);
+  }
+  for (const d of mode.params) model.append(slider(d, id => {
+    if (["seeds", "block", "contrast"].includes(id)) { init(); setPaused(false); }   // only matter at the start
+    else modelChanged();
+  }));
+  $("runControls").replaceChildren(...RUN_PARAMS.map(d => slider(d, id => {
+    if (id === "steps") lastStep = p.steps;
+    else if (id !== "speed") { init(); setPaused(false); }
+  })));
+  $("endless").checked = p.endless;
+}
+
+function buildLegend() {
+  const legend = $("legend");
+  if (mode.show === "all")
+    legend.innerHTML = mode.fields.map((f, q) => `<span class="key" style="--c: rgb(${SPECIES[q]})">${f}</span>`).join("");
+  else
+    legend.innerHTML = `<span>${mode.fields[mode.show]}</span><span id="lo"></span><span id="bar"
+      style="background: linear-gradient(90deg, ${MAGMA.map(c => `rgb(${c})`)})"></span><span id="hi"></span>`;
+}
+
+function applyPreset(name) {
+  mode.preset = name;
+  p = mode.p = defaultsFor(mode, name);
+  buildControls(); init(); setPaused(false);
+}
+
+function selectMode(id) {
+  mode = MODES[id]; p = mode.p;
+  $("mode").value = id;
+  $("about").textContent = mode.about;
+  $("equations").textContent = mode.equations;
+  fillSelect($("preset"), Object.keys(mode.presets).map(x => [x, x]), mode.preset);
+  const shows = mode.fields.map((f, q) => [q, f]);
+  if (id === "rps") shows.unshift(["all", "All three species"]);
+  fillSelect($("show"), shows, mode.show);
+  buildLegend(); buildControls(); init(); setPaused(false);
+}
+
+function setPaused(on) {
+  paused = on;
+  $("pause").textContent = on ? "Resume" : "Pause";
+}
+
+$("mode").addEventListener("change", e => selectMode(e.target.value));
+$("preset").addEventListener("change", e => applyPreset(e.target.value));
+$("show").addEventListener("change", e => { mode.show = e.target.value === "all" ? "all" : Number(e.target.value); buildLegend(); });
+$("endless").addEventListener("change", e => { p.endless = e.target.checked; if (!p.endless) lastStep = Math.max(p.steps, step); });
+$("pause").addEventListener("click", () => setPaused(!paused));
+$("restart").addEventListener("click", () => { init(); setPaused(false); });
+$("defaults").addEventListener("click", () => applyPreset(mode.preset));
+
+fillSelect($("mode"), Object.entries(MODES).map(([id, m]) => [id, m.name]), "gs");
+selectMode("gs");
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

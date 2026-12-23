@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gray-Scott reaction-diffusion</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #16151a; color: #e9e6ee;
+         font: 15px/1.4 system-ui, sans-serif; }
+  main { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; }
+  .view { flex: 1 1 320px; max-width: min(720px, calc(100vh - 90px)); }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: #000; }
+  #status { margin-top: 8px; color: #b3adbd; font-variant-numeric: tabular-nums; }
+  form { flex: 0 1 320px; min-width: 0; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .row { display: grid; grid-template-columns: 1fr 88px; gap: 2px 10px; margin-bottom: 12px; align-items: center; }
+  .row label { grid-column: 1 / -1; }
+  input[type=range] { width: 100%; margin: 0; accent-color: #f1605d; }
+  input[type=number], select, button { font: inherit; color: inherit; background: #26242d;
+         border: 1px solid #4a4654; border-radius: 4px; padding: 4px 6px; }
+  input[type=number] { width: 100%; }
+  .line { display: block; margin-bottom: 14px; }
+  .line select { width: 100%; margin-top: 2px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #35323f; }
+  :focus-visible { outline: 2px solid #feca8d; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="view">
+    <canvas id="canvas" role="img" aria-label="Concentration of V across the grid"></canvas>
+    <div id="status"></div>
+  </div>
+  <form id="form" onsubmit="return false">
+    <h1>Gray-Scott reaction-diffusion</h1>
+    <div id="sliders"></div>
+    <label class="line">Seed placement
+      <select id="placement">
+        <option value="diagonal">Along the diagonal (as in the R script)</option>
+        <option value="scattered">Scattered over the grid</option>
+      </select>
+    </label>
+    <label class="line"><input type="checkbox" id="autoRestart" checked>
+      Restart when F, k, Du or Dv changes</label>
+    <div class="buttons">
+      <button type="button" id="pause">Pause</button>
+      <button type="button" id="restart">Restart</button>
+      <button type="button" id="defaults">Reset to defaults</button>
+    </div>
+  </form>
+</main>
+
+<script>
+// ---- Parameters ------------------------------------------------------------
+// Edit min / max / step / value here to change the sliders.
+// kind: "rate"  = can be changed mid-run
+//       "setup" = always restarts from fresh seeds
+//       "run"   = never restarts
+const PARAMS = [
+  { id: "F",     label: "Feed rate (F_rate)",     min: 0,    max: 0.1,   step: 0.0005, value: 0.0305, kind: "rate" },
+  { id: "k",     label: "Kill rate (k_rate)",     min: 0.03, max: 0.08,  step: 0.0005, value: 0.063,  kind: "rate" },
+  { id: "Du",    label: "Diffusion of U (Du)",    min: 0,    max: 1,     step: 0.01,   value: 0.8,    kind: "rate" },
+  { id: "Dv",    label: "Diffusion of V (Dv)",    min: 0,    max: 1,     step: 0.01,   value: 0.2,    kind: "rate" },
+  { id: "steps", label: "Steps to run",           min: 500,  max: 50000, step: 500,    value: 10000,  kind: "run" },
+  { id: "speed", label: "Steps per frame",        min: 1,    max: 200,   step: 1,      value: 50,     kind: "run" },
+  { id: "n",     label: "Grid size (n)",          min: 50,   max: 300,   step: 10,     value: 150,    kind: "setup" },
+  { id: "seeds", label: "Number of seed patches", min: 1,    max: 40,    step: 1,      value: 15,     kind: "setup" },
+  { id: "rng",   label: "Random seed",            min: 1,    max: 1000,  step: 1,      value: 243,    kind: "setup" },
+];
+const p = Object.fromEntries(PARAMS.map(d => [d.id, d.value]));
+const $ = id => document.getElementById(id);
+
+// ---- Simulation ------------------------------------------------------------
+// Cell (row i, column j) is stored at i + n*j, like an R matrix.
+let n, U, V, U2, V2, step, lastStep, paused = false;
+
+function random(seed) {            // mulberry32: small repeatable generator
+  return () => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function init() {
+  n = p.n;
+  U = new Float64Array(n * n).fill(1);
+  V = new Float64Array(n * n);
+  U2 = new Float64Array(n * n);
+  V2 = new Float64Array(n * n);
+  step = 0;
+  lastStep = p.steps;
+
+  const rand = random(p.rng);
+  const centre = () => 5 + Math.floor(rand() * (n - 10));  // keeps 11x11 patch inside
+  const used = new Set();
+  while (used.size < Math.min(p.seeds, n - 10)) {
+    const ci = centre();
+    if (used.has(ci)) continue;    // sample without replacement
+    used.add(ci);
+    const cj = $("placement").value === "diagonal" ? ci : centre();
+    for (let j = cj - 5; j <= cj + 5; j++)
+      for (let i = ci - 5; i <= ci + 5; i++) {
+        U[i + n * j] = 0.5;
+        V[i + n * j] = 0.25;
+      }
+  }
+  canvas.width = canvas.height = n;
+  image = ctx.createImageData(n, n);
+}
+
+function advance() {
+  const { F, k, Du, Dv } = p;
+  for (let j = 0; j < n; j++) {
+    const c = n * j;
+    const l = n * (j === 0 ? n - 1 : j - 1);      // edges wrap around
+    const r = n * (j === n - 1 ? 0 : j + 1);
+    for (let i = 0; i < n; i++) {
+      const a = i === 0 ? n - 1 : i - 1;
+      const b = i === n - 1 ? 0 : i + 1;
+      const u = U[c + i], v = V[c + i];
+      const lapU = 0.2 * (U[c + a] + U[c + b] + U[l + i] + U[r + i])
+                 + 0.05 * (U[l + a] + U[r + a] + U[l + b] + U[r + b]) - u;
+      const lapV = 0.2 * (V[c + a] + V[c + b] + V[l + i] + V[r + i])
+                 + 0.05 * (V[l + a] + V[r + a] + V[l + b] + V[r + b]) - v;
+      const uvv = u * v * v;
+      U2[c + i] = u + Du * lapU - uvv + F * (1 - u);
+      V2[c + i] = v + Dv * lapV + uvv - (F + k) * v;
+    }
+  }
+  [U, U2] = [U2, U];
+  [V, V2] = [V2, V];
+  step++;
+}
+
+// ---- Drawing ---------------------------------------------------------------
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let image;
+
+const MAGMA = [[0,0,4],[20,14,54],[59,15,112],[100,26,128],[140,41,129],[183,55,121],
+               [222,73,104],[247,112,92],[254,159,109],[254,207,146],[252,253,191]];
+const LUT = Array.from({ length: 256 }, (_, q) => {
+  const t = q / 255 * (MAGMA.length - 1), i = Math.min(Math.floor(t), MAGMA.length - 2);
+  return MAGMA[i].map((c, ch) => Math.round(c + (MAGMA[i + 1][ch] - c) * (t - i)));
+});
+
+function draw() {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of V) {
+    if (!Number.isFinite(v)) {             // time step too coarse for these rates
+      lastStep = step;
+      $("status").textContent = "Numerically unstable at these settings. Try a lower Du or a higher Dv.";
+      return;
+    }
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const dead = hi < 0.01;
+  const range = Math.max(hi - lo, 0.01);   // colours stretch from min to max, as in ggplot
+  const px = image.data;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const rgb = LUT[Math.floor((V[i + n * j] - lo) / range * 255)];
+      const o = 4 * (i + n * (n - 1 - j)); // y axis points up, as in ggplot
+      px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = 255;
+    }
+  ctx.putImageData(image, 0, 0);
+
+  const state = dead ? "V has died out at these settings"
+              : step >= lastStep ? "finished" : paused ? "paused" : "running";
+  $("status").textContent =
+    `Step ${step.toLocaleString()} of ${lastStep.toLocaleString()} · V from ${lo.toFixed(3)} to ${hi.toFixed(3)} · ${state}`;
+}
+
+function frame() {
+  if (!paused && step < lastStep) {
+    const stopAt = performance.now() + 40;   // stay responsive on slow machines
+    for (let s = 0; s < p.speed && step < lastStep && performance.now() < stopAt; s++) advance();
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---- Controls --------------------------------------------------------------
+for (const d of PARAMS) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const attrs = `min="${d.min}" max="${d.max}" step="${d.step}" value="${d.value}"`;
+  row.innerHTML = `<label for="${d.id}">${d.label}</label>
+    <input type="range" id="${d.id}" ${attrs}>
+    <input type="number" id="${d.id}-num" aria-label="${d.label}, exact value" ${attrs.replace(/step="[^"]*"/, `step="${d.kind === "rate" ? "any" : d.step}"`)}>`;
+  $("sliders").append(row);
+
+  const set = raw => {
+    let v = Math.min(d.max, Math.max(d.min, Number(raw)));
+    if (d.kind !== "rate") v = Math.round(v);
+    p[d.id] = v;
+    $(d.id).value = v;
+    $(d.id + "-num").value = v;
+    if (d.kind === "setup" || (d.kind === "rate" && $("autoRestart").checked)) init();
+    else if (d.kind === "rate") V.every(Number.isFinite) ? lastStep = step + p.steps : init();  // carry on from the current pattern
+    else if (d.id === "steps") lastStep = p.steps;
+  };
+  d.set = set;
+  $(d.id).addEventListener("input", e => set(e.target.value));
+  $(d.id + "-num").addEventListener("change", e => set(e.target.value === "" ? d.value : e.target.value));
+}
+
+function setPaused(on) {
+  paused = on;
+  $("pause").textContent = on ? "Resume" : "Pause";
+}
+$("placement").addEventListener("change", init);
+$("pause").addEventListener("click", () => setPaused(!paused));
+$("restart").addEventListener("click", () => { init(); setPaused(false); });
+$("defaults").addEventListener("click", () => {
+  $("placement").value = "diagonal";
+  $("autoRestart").checked = true;
+  PARAMS.forEach(d => d.set(d.value));
+  setPaused(false);
+});
+
+init();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
