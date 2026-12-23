@@ -1,0 +1,4 @@
+ottawa 160 11500 liche 10, grass 32, bog 0, shrub 0, conif 0, hardw 0, water 0, marsh 0, bare 58 |  · Champlain Sea covers 26% of the map · about 11,500 years ago (sea draining, spruce moves in)
+ottawa 160 9000 liche 0, grass 0, bog 2, shrub 30, conif 66, hardw 0, water 0, marsh 0, bare 1 |  · about 9,000 years ago (forest spreading and mixing)
+ottawa 160 0 liche 0, grass 0, bog 9, shrub 18, conif 26, hardw 45, water 0, marsh 0, bare 1 |  · today
+ottawa s 191

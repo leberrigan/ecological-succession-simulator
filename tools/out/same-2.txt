@@ -1,0 +1,5 @@
+watershed same
+valley same
+lichen same
+fredericton DIFFERENT 38,0,0,0,0,764820740628.6113,0,198736000000|954997267 · about 14,900 years ago (ice melting back) · ice covers 75% · De Geer Sea covers 10% of the map || 2,0,0,0,0,180619424467.92188,0,198736000000|256634284 · about 14,900 years ago (ice melting back) · ice covers 75% · De Geer Sea covers 10% of the map
+toronto DIFFERENT 7,0,0,0,0,854298095255.0156,0,124022000000|358948123 · about 14,900 years ago (ice melting back) · ice covers 60% · Lake Iroquois covers 9% of the map || 4,0,0,0,0,309965227018.6953,0,124022000000|699443852 · about 14,900 years ago (ice melting back) · ice covers 60% · Lake Iroquois covers 9% of the map

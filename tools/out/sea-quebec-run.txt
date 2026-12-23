@@ -1,0 +1,4 @@
+quebec 160 11500 liche 7, grass 52, bog 0, shrub 1, conif 0, hardw 0, water 0, marsh 0, bare 40 |  · Champlain Sea covers 22% of the map · about 11,500 years ago (sea draining, spruce moves in)
+quebec 160 9000 liche 0, grass 0, bog 2, shrub 32, conif 65, hardw 0, water 0, marsh 0, bare 1 |  · about 9,000 years ago (forest spreading and mixing)
+quebec 160 0 liche 0, grass 0, bog 7, shrub 13, conif 42, hardw 37, water 0, marsh 0, bare 1 |  · today
+quebec s 147

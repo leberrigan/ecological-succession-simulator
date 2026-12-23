@@ -1,0 +1,5 @@
+ingonish same
+dryland same
+tide same
+quebec DIFFERENT ,0,0,0,0,632968639865.4531,0,512810000000|219519330 · about 13,400 years ago (ice melting back) · ice covers 32% · Champlain Sea covers 54% of the map || ,0,0,0,0,632968639865.4531,0,512810000000|219519330 · about 13,400 years ago (ice melting back) · ice covers 32% · Champlain Sea covers 54% of the map
+vancouver same

@@ -15,7 +15,7 @@ It opens on Halifax. Press Pause to stop the clock, hover the picture to see wha
 spot, and pick another demo from the list beside the picture. A full run takes a few minutes; pick
 a smaller size if your computer is slow.
 
-![The Halifax demo at about 7,000 years ago](docs/halifax.png) 
+![The Halifax demo about 10,000 years ago: conifers spreading over the hills, the sea at right, and the hover tooltip showing what grows at one spot](docs/halifax.png) 
 
 ## What it shows
 
@@ -38,6 +38,13 @@ In the succession demos that becomes a story with real dates:
   the falling shore.
 - **Bogs** creep over soaked flat ground, and **storms, fires and beaver ponds** keep opening small
   gaps that shrubs fill before the trees close in again.
+- **Settlers**, in the last few centuries, clear the level, drained, low-lying ground for fields and
+  build out from the harbour. From about 1890 the farms are given up and grow back to woodland,
+  while the built-up land stays. Halifax only, so far.
+- **A warming future**, if you turn it on: the clock carries past today on a projected temperature
+  curve, fires and severe storms come more often as the summers warm, and the forest starts to sort
+  itself out again — spruce and fir, near their southern limit in Nova Scotia, thin out and hardwoods
+  take the ground over.
 
 A graph under the map tracks summer temperature against years ago, and the status line names the
 period you are in.
@@ -50,6 +57,8 @@ climate, drowned shorelines and trees:
 | Demo | What is different |
 |---|---|
 | Halifax | Where the page opens. Coast, headlands and islands; the sea at today's level. |
+| Halifax: clearing, towns and regrowth | The last 800 years on the same land, at half a year to a step, so there is time to watch the farms come and go. |
+| Halifax: a warming century | Today's forest, farms and town carried on into a projected future, three centuries back and three ahead. |
 | Fredericton | The Saint John valley fills with a sea and then a long lake that drains after 8,000 years ago. |
 | Quebec City | The Champlain Sea floods the lowland, so the Laurentian hills turn green first. |
 | Montreal | The sea covers all but the top of Mount Royal, then drains over about 3,000 years. |
@@ -74,13 +83,25 @@ loop, glowing plankton, flowers and bees, and a blank landscape to build your ow
   cold tolerance) and how it helps or harms the others.
 - **Natural events** holds the sliders for ice, windfall, fire and beavers, plus buttons to blow
   trees down, start a fire or bring in beavers right now.
+- **Carry on past today into a warming climate**, the tick box under the graph, runs the clock into
+  the future instead of stopping at today. Summer temperature follows what Canada's Changing Climate
+  Report projects for that region under the emissions pathway you pick, and fires and severe storms
+  grow more frequent with it — by how much depends on the region, most steeply on the west coast.
+  The graph then plots how often they come, per 1,000 years, against a second scale on the right,
+  and a dashed line marks where today falls. The slider "Years to carry on past today" under Natural
+  events says how far it goes. Everything after 2100 is extrapolated and everything after 2300 is
+  held flat, so treat the far end as a sketch.
 - **Copy a link to this** puts the whole scene in the address and copies it, so you can send
   someone exactly what you are looking at. A demo nobody has touched gives a tidy link like
   `…/#demo=toronto`; anything you have changed is packed into the address after `#env=`.
 - **Save to file** writes the whole scene as JSON that you can open again later; **Save picture**
   writes a PNG.
-- **Use real land from Nova Scotia** opens a map picker that downloads live federal elevation for
-  any area you choose and drops your plants onto it. This is the only part that needs the internet.
+- **Use real land from a real place** opens a map picker that reaches anywhere in Canada or the
+  United States: pick from the "Go to" list, or type a latitude and longitude. It downloads live
+  government elevation for the area you choose - 2 m lidar in Canada, 10 m in the United States -
+  and drops your plants onto it. This is the only part that needs the internet. The page knows the
+  past climate, ice and sea levels of seven regions only, so an area elsewhere borrows the nearest
+  of them; the picker says which, and how far away it was worked out.
 
 Small (160 × 100), Medium (240 × 150) and Large (320 × 200) are tuned to give much the same result,
 so picking a smaller map to run faster does not change the story.
@@ -113,7 +134,7 @@ Close enough to be worth looking at, not close enough to cite. The dates, climat
 levels follow published work (listed in [NOTES.md](NOTES.md)); the plant settings were tuned until
 the result looked plausible, not fitted to survey data. Some water heights are my own estimate, and
 a few things are knowingly left out — Lake Ontario's later low stand, the Fraser delta being built,
-the land tilting as it rebounds.
+the land tilting as it rebounds, and sea level rising again in the projected future.
 
 As a sanity check, the share of land under forest when each run reaches today:
 

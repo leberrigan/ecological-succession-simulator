@@ -1,0 +1,2 @@
+fredericton 160 0 liche 0, grass 0, bog 4, shrub 13, conif 43, hardw 37, water 2, marsh 0, bare 2 |  · today
+fredericton s 124

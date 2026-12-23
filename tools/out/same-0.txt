@@ -1,0 +1,6 @@
+succession same
+habitats same
+wildfire same
+partners same
+montreal DIFFERENT ,0,0,0,0,818502698555.0964,0,625481000000|176643609 · about 13,400 years ago (ice melting back) · ice covers 44% · Champlain Sea covers 43% of the map || 0,0,0,0,0,772509097275.8008,0,469344000000|14120538 · about 13,400 years ago (ice melting back) · ice covers 44% · Champlain Sea covers 43% of the map
+environment(8).json same

@@ -9,7 +9,7 @@
 - `earlier-tools/`: two older pages (Gray-Scott, reaction-diffusion modes) that led to this one, and a short R version of the user's original script, used to check the numbers.
 
 ## Always true
-- The page must work offline as a single file, so data is embedded. Only the Nova Scotia map picker uses the network.
+- The page must work offline as a single file, so data is embedded. Only the map picker uses the network: it reads government elevation for anywhere in Canada or the United States.
 - Older demos and saved files must load and behave as before, unless the user asked for the change.
 - Small, Medium and Large must show much the same result.
 - The page opens on the Halifax demo.
