@@ -47,7 +47,7 @@ In the succession demos that becomes a story with real dates:
   take the ground over.
 
 A graph under the map tracks summer temperature against years ago, and the status line names the
-period you are in.
+period you are in. Click the graph to send the run to that date.
 
 ## The demos
 
@@ -78,6 +78,10 @@ loop, glowing plankton, flowers and bees, and a blank landscape to build your ow
   hiding under the top layer.
 - **Drag** on the picture to paint or rub out the selected compound — dam a stream, dig a valley,
   start a patch of forest. There is a brush size and an add/remove switch under the map.
+- **Click the graph** under the map to run the scene to that date — the arrow keys do the same once it
+  has focus. Nothing is recorded as it goes, so going back to an earlier date means starting again and
+  running forward to it: the status line counts the wait down, a dashed line marks where it is heading,
+  and Stop leaves it wherever it has got to.
 - **Compounds** lists every layer from the top down with the share of the map it covers. Select one
   to change its colour, growth, spread, where it can live (slope, aspect, soil depth, water speed,
   cold tolerance) and how it helps or harms the others.

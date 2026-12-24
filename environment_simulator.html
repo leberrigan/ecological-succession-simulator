@@ -21,7 +21,8 @@
   #climate { margin-top: 10px; font-size: 13px; color: #aab3aa; }
   #climate .top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; }
   #climateNow { color: #e8ece6; font-variant-numeric: tabular-nums; }
-  #climateGraph { display: block; width: 100%; height: 104px; }
+  #climateGraph { display: block; width: 100%; height: 104px; cursor: pointer; }   /* a click on it runs the scene to that date */
+  #climateGraph:focus-visible { outline: 2px solid #f0d27a; outline-offset: 2px; }
   #climateGraph text { fill: #aab3aa; font-size: 12px; font-variant-numeric: tabular-nums; }
   #climateGraph polyline { fill: none; stroke: #f0a35e; stroke-width: 2; stroke-linejoin: round; }
   #climateGraph .fires { stroke: #d64550; stroke-width: 1.5; stroke-dasharray: 5 3; }
@@ -89,12 +90,13 @@
     </div>
     <div id="climate" hidden>
       <div class="top"><span id="climateTitle">Summer temperature compared with today (approximate), by years ago</span><strong id="climateNow"></strong></div>
-      <svg id="climateGraph" role="img" height="104"></svg>
+      <svg id="climateGraph" role="img" tabindex="0" height="104"></svg>
       <div class="top" id="climateKey" hidden>
         <span><i style="border-color: #f0a35e"></i>summer temperature</span>
         <span id="keyFires"><i style="border-color: #d64550; border-top-style: dashed"></i>fires</span>
         <span id="keyStorms"><i style="border-color: #3f9fd6; border-top-style: dotted"></i>severe storms</span>
       </div>
+      <p class="hint" id="climateHint">Click the graph, or use the arrow keys, to run the scene to that date. Going back starts it again and runs forward, so it can take a while; Stop leaves it where it has got to.</p>
       <div class="top"><div id="climateFuture"></div></div>
     </div>
     <div class="bar">
@@ -1554,6 +1556,7 @@ function advance() {
 function restart() {
   setupGrid();
   showScale();
+  stopSeek();                             // whatever date it was heading for no longer applies
   step = 0; shore = null; still = false; before = null;
   env.compounds.forEach(plant);
   if (isSuccession()) {                   // succeed() leaves the sea alone, so anything started there would stay for ever
@@ -1703,7 +1706,10 @@ function climateLine() {                        // the region's curve, with the 
   }
   return soonLine;
 }
-const yearsAgo = () => Math.max(-ahead(), past().climate[0][0] - env.events.years * step);
+const yearsAgo = (s = step) => Math.max(-ahead(), past().climate[0][0] - env.events.years * s);
+// The other way round: which step a date falls on, for clicking the graph. The last step is the end of the axis.
+const stepAt = ago => clamp(Math.round((past().climate[0][0] - ago) / env.events.years), 0, lastStep());
+const lastStep = () => Math.round((past().climate[0][0] + ahead()) / env.events.years);
 function warmthAt(ago) {
   return along(climateLine(), ago);
 }
@@ -2276,6 +2282,11 @@ function showScale() {
 let lastCover = 0;
 // The line graph under the map: time runs left to right, the bright part of the line has already happened
 let graphOver = null, graphKey = "";
+// Where the graph was last drawn, so a point across it can be read back as a date. Both the hover line and a
+// click on it go through dateAcross(), which keeps them on the same dates the curve is drawn at.
+let graphBox = { left: 34, right: 14, start: 15500, end: 0 };
+const dateAcross = f => graphBox.start + (graphBox.end - graphBox.start) * f;
+const acrossNow = () => (graphBox.start - yearsAgo()) / (graphBox.start - graphBox.end);
 const degrees = t => Math.abs(t) < 0.05 ? "same as today" : Math.abs(t).toFixed(1) + "°C " + (t < 0 ? "colder" : "warmer") + " than today";
 const agesAgo = a => Math.abs(a) < 0.5 ? "Today" : a < -0.5 || asYears() ? "The year " + yearOf(a)
   : a < 50 ? "Today" : (Math.round(a / 100) * 100).toLocaleString() + " years ago";
@@ -2285,13 +2296,14 @@ function showClimate() {
   if (!on) { graphKey = ""; return; }
   const soon = ahead(), line = climateLine(), risk = past().risk;
   const wide = Math.max(240, Math.round($("climateGraph").clientWidth)), ago = yearsAgo(), start = past().climate[0][0], end = -soon;
-  const at = graphOver === null ? ago : start + (end - start) * graphOver;
-  const key = [env.history, env.pathway, soon, wide, Math.round(ago / 20), graphOver].join();
-  if (key === graphKey) return;
-  graphKey = key;
   // Fires and storms get the right-hand axis, counted per 1,000 years, which is what the sliders come to once the step length is in
   const kinds = soon && risk ? ["fire", "wind"].filter(k => env.events[k] > 0) : [];
   const left = 34, right = kinds.length ? 46 : 14, top = 10, base = 80;
+  graphBox = { left, right, start, end };        // worked out before the cache check, because a click needs it every frame
+  const at = graphOver === null ? ago : dateAcross(graphOver);
+  const key = [env.history, env.pathway, soon, wide, Math.round(ago / 20), graphOver, seeking && seeking.to].join();
+  if (key === graphKey) return;
+  graphKey = key;
   const seen = [...line.filter(c => c[0] > end).map(c => c[1]), warmthAt(end)];
   const hi = soon ? Math.max(3, Math.ceil(Math.max(...seen))) : 3, lo = soon ? Math.min(0, Math.floor(Math.min(...seen))) : -10;
   const px = a => left + (wide - left - right) * (start - a) / (start - end), py = t => top + (base - top) * (hi - t) / (hi - lo);
@@ -2324,6 +2336,10 @@ function showClimate() {
   const drawn = [...line.filter(c => c[0] > end), [end, warmthAt(end)]];
   svg += `<polyline points="${dots(drawn)}" opacity="0.4"/><polyline points="${dots([...drawn.filter(c => c[0] > ago), [ago, warmthAt(ago)]])}"/>`;
   if (graphOver !== null) svg += `<line x1="${px(at)}" x2="${px(at)}" y1="${top}" y2="${base}" stroke="#aab3aa"/>`;
+  if (seeking) {                           // where a click sent it, until the run gets there
+    const to = px(yearsAgo(seeking.to));
+    svg += `<line x1="${to}" x2="${to}" y1="${top}" y2="${base}" stroke="#f0d27a" stroke-dasharray="3 3"/>`;
+  }
   svg += `<circle cx="${px(ago)}" cy="${py(warmthAt(ago))}" r="5" fill="#f0d27a" stroke="#161a18" stroke-width="2"/>`;
   $("climateGraph").innerHTML = svg;
   const named = kinds.map(k => k === "fire" ? "fires" : "severe storms").join(" and ");
@@ -2334,11 +2350,38 @@ function showClimate() {
   const words = agesAgo(at) + ": " + degrees(warmthAt(at));
   $("climateNow").textContent = graphOver === null ? words : words + ", " + stageAt(at);
   $("climateGraph").setAttribute("aria-label", "Line graph of summer temperature from " + start.toLocaleString() + " years ago to "
-    + (soon ? "the year " + yearOf(end) : "today") + (kinds.length ? ", with " + named + " per 1,000 years on a second scale" : "") + ". Now showing " + words);
+    + (soon ? "the year " + yearOf(end) : "today") + (kinds.length ? ", with " + named + " per 1,000 years on a second scale" : "") + ". Now showing " + words
+    + ". Click it, or use the arrow keys, to run the scene to another date.");
+}
+
+// ============================================================================
+// GOING TO A DATE: clicking the graph runs the scene to that point in time
+// ============================================================================
+// Nothing is kept from earlier steps, so there is no way to jump: going back means starting again and running
+// forward, and going forward means running the steps. So a seek is the same work the run itself does, done in
+// longer slices and without the Speed slider's cap — which is no faster than Halifax already runs, but twenty
+// times faster for the settlement and warming demos, where Speed is 2. It still takes a while on a long axis:
+// the status line counts it down, the graph shows a dashed line where it is heading, and Stop leaves it there.
+let seeking = null;                        // { to: the step wanted, from: the step the seek started at }
+const showPause = () => $("pause").textContent = seeking ? "Stop" : paused ? "Resume" : "Pause";
+function seekTo(ago) {
+  if (!(env.events.years > 0)) return;     // no timeline, so no date to go to
+  const want = stepAt(ago);
+  if (want < step) restart();              // the only way back
+  seeking = want > step ? { to: want, from: step } : null;
+  graphKey = ""; showPause();
+}
+function stopSeek() {
+  if (!seeking) return;
+  seeking = null; graphKey = ""; showPause();
 }
 
 function frame(now) {
-  if (!paused) {
+  if (seeking) {
+    const stopAt = performance.now() + 120;      // a longer slice than the run itself takes, to get there sooner
+    while (step < seeking.to && performance.now() < stopAt) advance();
+    if (step >= seeking.to) stopSeek();
+  } else if (!paused) {
     const stopAt = performance.now() + 40;       // stay responsive on slow machines
     for (let s = 0; s < env.speed && performance.now() < stopAt; s++) advance();
   }
@@ -2347,7 +2390,9 @@ function frame(now) {
   showClimate();
   if (over && now - lastHere > 200) showHere();      // the land changes under a mouse that stays still
   if (now - lastCover > 400) { lastCover = now; showCover(); }
-  $("status").textContent = `Step ${step.toLocaleString()}${clockText()}${paused ? " · paused" : ""}${eventText()}`;
+  const going = seeking ? ` · going to ${agesAgo(yearsAgo(seeking.to)).toLowerCase()}, ${Math.round(100 * (step - seeking.from) / (seeking.to - seeking.from))}%`
+    : paused ? " · paused" : "";
+  $("status").textContent = `Step ${step.toLocaleString()}${clockText()}${going}${eventText()}`;
   requestAnimationFrame(frame);
 }
 
@@ -2773,7 +2818,7 @@ function buildEvents() {
   $("eventMessage").textContent = "";
 }
 
-function setPaused(on) { paused = on; $("pause").textContent = on ? "Resume" : "Pause"; }
+function setPaused(on) { paused = on; showPause(); }
 
 let painting = null;
 const dab = (x, y) => sculpt(x, y, Number($("brush").value), $("brushMode").value === "add" ? 0.4 : -0.4);
@@ -2862,13 +2907,23 @@ for (const end of ["pointerleave", "pointercancel"]) canvas.addEventListener(end
 const group = (label, ids) => { const g = el("optgroup", { label }); g.append(...ids.map(id => new Option(DEMOS[id].name, id))); return g; };
 const STAGES = ["succession", "settlement", "warming", ...Object.keys(CITIES), "icehills"];
 $("demo").append(group("Succession", STAGES), group("Other demos", Object.keys(DEMOS).filter(id => !STAGES.includes(id))));
-$("climateGraph").addEventListener("pointermove", e => {
-  const b = $("climateGraph").getBoundingClientRect();
-  graphOver = clamp((e.clientX - b.left - 34) / (b.width - 48), 0, 1);
-});
+// How far across the graph a point on the screen is, 0 to 1, measured the same way the curve is drawn
+const acrossGraph = clientX => {
+  const b = $("climateGraph").getBoundingClientRect(), { left, right } = graphBox;
+  return clamp((clientX - b.left - left) / (Math.max(240, b.width) - left - right), 0, 1);
+};
+$("climateGraph").addEventListener("pointermove", e => { graphOver = acrossGraph(e.clientX); });
 for (const end of ["pointerleave", "pointercancel"]) $("climateGraph").addEventListener(end, () => { graphOver = null; });
+$("climateGraph").addEventListener("click", e => seekTo(dateAcross(acrossGraph(e.clientX))));
+$("climateGraph").addEventListener("keydown", e => {
+  const STEPS = { ArrowLeft: -0.02, ArrowRight: 0.02, Home: -1, End: 1 };     // left is back in time, as it is drawn
+  if (!(e.key in STEPS) || !(env.events.years > 0)) return;
+  e.preventDefault();
+  const d = STEPS[e.key];
+  seekTo(dateAcross(Math.abs(d) === 1 ? (d < 0 ? 0 : 1) : clamp(acrossNow() + d, 0, 1)));
+});
 $("demo").addEventListener("change", e => loadDemo(e.target.value));
-$("pause").addEventListener("click", () => setPaused(!paused));
+$("pause").addEventListener("click", () => { if (seeking) { stopSeek(); setPaused(true); } else setPaused(!paused); });
 $("restart").addEventListener("click", () => { restart(); setPaused(false); });
 $("add").addEventListener("click", () => {
   const colours = ["#d65f5f", "#e7c84c", "#6fb7d6", "#9a78c9", "#6fae5a", "#e79ac0"];

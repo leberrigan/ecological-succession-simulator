@@ -34,6 +34,7 @@ What the user asked for along the way, and which still applies:
 - `meltIce`, `raiseWater`, `drowned`, `flood`, `underwater()`: ice, and old seas and lakes. The old water stops plants and soil; it does not change the land or push the streams. The level only ever falls. An old sea is not every cell below its level: `raiseWater` floods outward from today's water and from any edge of the map lying below the level, four ways and never through a corner, so a hollow ringed by higher ground stays dry. The fill costs more than the loop it replaced, so it is kept until the level or the shore moves (`filling`): over a flat stretch of the sea curve it is worked out once instead of every fourth step.
 - `windfall`, `wildfire`, `burn`, `settleBeavers`, `planDam`, `headPond`, `keepBeavers`: events.
 - `draw`, `whatIsAt`, `showClimate`, `eventText`, `clockText`: picture, hover, graph, status line. `shown[i]` = which compound coloured a pixel, -1 for none.
+- `seeking`, `seekTo`, `stopSeek`, `stepAt`, `lastStep`, `graphBox`, `dateAcross`, `acrossNow`, `acrossGraph`: clicking the graph to go to a date (see Going to a date).
 - `readElevation`, `openMap`, `useArea`: live elevation and the area picker, which reaches anywhere in Canada or the United States. `readHeader`/`sampleDem`/`readTile` read the GeoTIFFs; `NRCAN`, `MRDEM`, `hrdemUrl`, `quadOf`, `usgsUrl` are the addresses, and `CANADA`/`STATES`/`inBoxes` save asking for files that are not there. `useArea` gives the area the nearest past (`nearestPast`, `PAST_HOMES`), not always `maritime` as it once did.
 - `REACH`, `SPOT_GROUPS`/`SPOTS`, `TOWNS`, `goToTyped`: how far the picker goes, the "Go to" list in its groups, the names drawn on the map, and the typed-position box. `onProvinceMap`, `widestView`, `zoomButtons`, `recentre`: only Nova Scotia has a stored map, so only there can the view be the whole 555 km; anywhere else it starts at 200 km, and a box carried off the province map steps in to 200 km.
 - The final `Promise.all` unpacks the embedded land, fills in `DEMOS.x.terrain` and starts Halifax. Terrain does not exist before that, so tests must wait for it (`ready()` in `tools/h.mjs`); otherwise they silently run on invented hills.
@@ -132,6 +133,30 @@ Halifax at Medium, checked before the cities were added: 40 / 34.
 - **Known gap:** abandoned fields go grass, then conifer and hardwood, with almost no shrub stage. Shrub loses because conifer grows as fast and harms it while shrub harms nothing, so shrub only wins where trees cannot live at all. Fixing it means changing the shared plant set, which would move every demo; boosting shrub arrivals eightfold was tried and moved it from 0% to 2%.
 - **Left out of the projection:** sea level rise. The old seas only ever fall (`flood`, `raiseWater`), by design, so putting the water back up would mean reworking that; the projected century is also only about 0.5-1 m, which is under one 0.1 m-resolution cell's worth of slope on most of these maps.
 - **Stale:** `tools/baseline.html` is behind the working page for four demos, so `tools/same.mjs` reports `montreal`, `quebec`, `toronto` and `fredericton` as DIFFERENT. None of it comes from the picker work. `montreal` already disagreed with the last commit (checked by diffing `git show HEAD:environment_simulator.html` against the baseline). The other three come from the rewritten `raiseWater`, where an old sea or lake only floods ground that joins up with other water: at the first step `quebec` drowns 28,208 cells where the baseline drowned 28,214, `toronto` 16,026 against 16,052, `fredericton` 8,860 against 8,873, and those few cells carry through to soil, lichens, grasses and water. Both pages repeat themselves exactly, so none of this is chance. Nothing in the climate projection adds to it either: `tools/two.mjs` compares any two pages, and applying the working page's diff hunks to the committed one a few at a time puts all four differences at the `raiseWater` hunk, with no later hunk adding a demo to the list.
+
+## Going to a date
+Clicking the graph, or the arrow keys on it, runs the scene to that date. There is nothing kept from
+earlier steps - no snapshots - so there is no way to jump: going back means `restart()` and running
+forward again, and going forward means running the steps. `seekTo(ago)` turns a date into a step with
+`stepAt`, restarts if that step is behind, and leaves `seeking = { to, from }` for the frame loop to
+work through in 120 ms slices without the Speed slider's cap. That is no faster than Halifax already
+runs (at 160x100 a step is about 12 ms, so the 40 ms slice was already the limit, not Speed 20), but
+twenty times faster for `settlement` and `warming`, where Speed is 2. The whole axis is still 7,750
+steps, so the Halifax run can take a minute and a half at Small and six at Large: the status line
+counts the seek down, the graph shows a dashed line where it is heading, Pause reads Stop and leaves
+it where it got to, and `restart()` clears it. The map is still drawn every frame while it runs, so
+it reads as fast-forward rather than a frozen page.
+
+Snapshots were considered and left out. The state is more than twenty arrays (`M`/`M2` per compound,
+`opened`, `ash`, `dam`, `burning`, `drowned`, `cleared`, `built`, `ice`, `melts`, the habitat arrays)
+plus `rand`'s own position, and missing one would make a rewind quietly diverge from the same run
+done straight through. Replaying is slow but is exactly what `tools/same.mjs` checks: a rewind to
+14,000 years ago and back to 13,000 gives the same picture as running to 13,000 once, to the bit.
+
+The click and the hover both go through `graphBox`, which `showClimate()` records before its cache
+check, so they land on the dates the curve is actually drawn at. The hover used to assume a 48 px
+inset; that is right only when the fire and storm lines are off, and 80 px when they are on, so the
+readout was out by up to 3% of the axis in the `warming` demo. It now matches the drawing exactly.
 
 ## Projecting the climate
 The toggle under the graph ("Carry on past today into a warming climate") runs the clock past today.
